@@ -167,7 +167,7 @@ labels = []
 early_count = 0
 late_count = 0
 no_turn_count = 0
-
+# we have this loop 
 for row, strength in enumerate(strengths):
     row_labels = []
 
@@ -239,7 +239,7 @@ ax.text(
 plt.show()
 
 # Part 1 Validation Check
-print("------Validation Check-----")
+print("Validation Check:")
 #In the style of snowball earth lecture slides
 # Test solver w/ one model term removed and then add back
 arrival = 36
@@ -265,3 +265,519 @@ for n in range(len(times) - 1):
 # because of float roundoff
 # if valid, track satisfies backward euler
 print(f"Maximum velocity residual: {max_residual:.2e} km/h")
+
+#2: Giving the Trough a Moving Center
+# How does trough speed affect whether and where a hurricane recurves?
+# trough effect strongest at center and weaked w/ distance
+
+# trough starts west and north of the hurricane
+trough_start = np.array([-200.0, 320.0])
+
+#this sets how quickly the trough influence falls off w/ distance from center
+# at 220 km from center ~61% of the peak influence remains
+trough_width = 220.0
+
+trough_speeds = [6.0, 10.0, 14.0] #km/h E
+fixed_strength = 1.0
+task2_hours = 72.0
+
+def moving_trough(time, storm_position, speed, strength):
+    '''
+    TODO
+    '''
+    #Move trough east at a constant speed
+    center = trough_start + np.array([speed * time, 0.0])
+
+    #Measure how far the storm is from the trough center
+    distance = np.linalg.norm(storm_position - center)
+
+    #apply peak strength at the center and reduce it farther away
+    influence = strength * np.exp(-0.5*(distance/trough_width)**2)
+
+    return center, influence
+
+def simulate_moving_trough(speed, strength, time_step=dt):
+    '''
+    TODO
+    '''
+    number_of_steps = round(task2_hours / time_step)
+    times = np.linspace(0.0, task2_hours, number_of_steps +1)
+    step_hours = times[1] - times[0]
+
+    storm_track = np.empty((len(times),2))
+    trough_track = np.empty_like(storm_track)
+    storm_track[0] = start
+
+    center, influence = moving_trough(0.0, start, speed, strength)
+    trough_track[0] = center
+    previous_wind = ridge_wind + influence * (trough_matrix @ (start-center) + trough_wind)
+
+    turn_hour = None
+    turn_position = None
+
+    for n in range(number_of_steps):
+        #estimate trough influence using current storm position
+        center, influence = moving_trough(times[n+1], storm_track[n], speed, strength)
+        trough_track[n+1] = center
+
+        #wind pertubation:
+        # wind = ridge_wind + influence * (trough_matrix @ (position-center) + trough_wind)
+        # rearrange into wind = A @ position + b for the matrix solve
+
+        A = influence * trough_matrix
+        b = ridge_wind + influence * trough_wind - A @ center
+
+        left_matrix = identity - step_hours * A
+        right_vector = storm_track[n] + step_hours * b
+        storm_track[n+1] = np.linalg.solve(left_matrix, right_vector)
+
+        #recalculate the local wind at the updated storm location
+        # use the wind to diagnose direction at each point
+        _, updated_influence = moving_trough(times[n+1], storm_track[n+1], speed, strength)
+        next_wind = ridge_wind + updated_influence * (trough_matrix @ (storm_track[n+1] - center)+trough_wind)
+
+        #use the same recurve criterion as task 1
+        if turn_hour is None and previous_wind[0] < 0 <= next_wind[0]:
+            frac = -previous_wind[0] / (next_wind[0] - previous_wind[0])
+            north_at_turn = previous_wind[1] + frac * (next_wind[1]-previous_wind[1])
+
+            if north_at_turn > 0:
+                turn_hour = times[n] + frac * step_hours
+                turn_position = storm_track[n] + frac * (storm_track[n+1] - storm_track[n])
+        previous_wind = next_wind
+
+    return times, storm_track, trough_track, turn_hour, turn_position
+
+# Run simulation and plot tracks
+
+fig, ax = plt.subplots(figsize=(9, 6), layout="constrained")
+
+# Plot the exact ridge-only track over the same time window.
+control_times = np.linspace(0.0, task2_hours, round(task2_hours / dt) + 1)
+control = start + control_times[:, None] * ridge_wind
+ax.plot(control[:, 0], control[:, 1], "--", color="gray", label="Ridge only")
+
+for speed in trough_speeds:
+    times, storm, trough, turn_hour, turn_position = simulate_moving_trough(
+        speed, fixed_strength
+    )
+
+    # Plot the hurricane track for this trough speed.
+    line, = ax.plot(
+        storm[:, 0], storm[:, 1],
+        label=f"Trough speed {speed:g} km/h",
+    )
+
+    # Find the smallest distance between the hurricane and trough centers.
+    distance = np.linalg.norm(storm - trough, axis=1)
+    closest = np.argmin(distance)
+    print(
+        f"{speed:g} km/h: closest approach {distance[closest]:.1f} km "
+        f"at hour {times[closest]:.1f}"
+    )
+
+    # Mark the first eastward turn with an open circle.
+    if turn_position is None:
+        print(f"  No recurvature by hour {task2_hours:g}")
+    else:
+        print(f"  Turn at hour {turn_hour:.2f}, x = {turn_position[0]:.1f} km")
+        ax.scatter(
+            turn_position[0], turn_position[1],
+            facecolor="white", edgecolor=line.get_color(), zorder=4,
+        )
+
+# Mark the starting positions of the hurricane and trough.
+ax.scatter(start[0], start[1], color="black", label="Hurricane start", zorder=5)
+
+trough_x, trough_y = trough_start
+ax.scatter(trough_x, trough_y, marker="x", color="black",
+           label="Trough start", zorder=5)
+
+# Draw a horizontal arrow starting just to the right of the trough marker.
+ax.annotate(
+    "",
+    xy=(trough_x + 110, trough_y),
+    xytext=(trough_x + 10, trough_y),
+    arrowprops={"arrowstyle": "->", "color": "black"},
+)
+
+# Center the label above the arrow.
+ax.annotate(
+    "Trough moves east",
+    xy=(trough_x + 60, trough_y),
+    xytext=(0, 8),
+    textcoords="offset points",
+    ha="center",
+    va="bottom",
+)
+
+ax.set_xlabel("Eastward coordinate (km)")
+ax.set_ylabel("Northward coordinate (km)")
+ax.set_title("Task 2 | Hurricane Tracks with a Moving Trough")
+ax.legend()
+
+plt.show()
+
+# Part 2 Validatio Check
+print("Part 2 Validation Check")
+time = 24.0       # hours
+speed = 10.0      # km/h eastward
+strength = 1.0
+
+# After 24 hours, the trough has moved 240 km east.
+center = trough_start + np.array([240.0, 0.0])
+
+# Each case gives the position relative to the trough center and
+# the expected influence from exp(-0.5 * (distance / trough_width)**2).
+test_cases = [
+    ("At the center",       0.0,                1.0),
+    ("One width north",     trough_width,       np.exp(-0.5)),
+    ("One width south",    -trough_width,       np.exp(-0.5)),
+    ("Two widths north",    2 * trough_width,   np.exp(-2.0)),
+]
+
+print("Distance-Decay Check")
+
+for label, north_offset, expected in test_cases:
+    storm_position = center + np.array([0.0, north_offset])
+    _, influence = moving_trough(time, storm_position, speed, strength)
+
+    print(f"{label}: calculated = {influence:.4f}, expected = {expected:.4f}")
+
+    # Expected: all four calculated values match the reference values.
+    #https://numpy.org/devdocs/reference/generated/numpy.isclose.html
+    assert np.isclose(influence, expected), f"Distance-decay check failed: {label}"
+
+# 3: Test sensitivity to starting latitude
+# Can a small vertical (N-S shift) in hurricane origin change whether it recurves under same trough conditions?
+# 3: Test sensitivity to starting latitude.
+# Can a north-south shift in the hurricane's starting position
+# change whether it recurves under the same trough conditions?
+
+def simulate_moving_trough(speed, strength, time_step=dt, initial_position=None):
+    """Simulate a hurricane track and locate its first eastward turn."""
+
+    # Use the original Task 2 starting point unless another is supplied.
+    if initial_position is None:
+        initial_position = start
+
+    number_of_steps = round(task2_hours / time_step)
+    times = np.linspace(0.0, task2_hours, number_of_steps + 1)
+    step_hours = times[1] - times[0]
+
+    storm_track = np.empty((len(times), 2))
+    trough_track = np.empty_like(storm_track)
+    storm_track[0] = initial_position
+
+    # Calculate the steering wind at this run's starting position.
+    center, influence = moving_trough(times[0], storm_track[0], speed, strength)
+    trough_track[0] = center
+    previous_wind = ridge_wind + influence * (
+        trough_matrix @ (storm_track[0] - center) + trough_wind
+    )
+
+    # These stay None if no turn is detected during the run.
+    turn_hour = None
+    turn_position = None
+
+    for n in range(number_of_steps):
+        # Calculate the trough influence using the current storm position
+        # and the trough's position at the end of this step.
+        center, influence = moving_trough(
+            times[n + 1], storm_track[n], speed, strength
+        )
+        trough_track[n + 1] = center
+
+        # Hold that influence fixed while solving the 2 × 2 matrix system
+        # for the hurricane's next position.
+        A = influence * trough_matrix
+        b = ridge_wind + influence * trough_wind - A @ center
+
+        left_matrix = identity - step_hours * A
+        right_vector = storm_track[n] + step_hours * b
+        storm_track[n + 1] = np.linalg.solve(left_matrix, right_vector)
+
+        # Recalculate the steering wind at the new storm position.
+        _, updated_influence = moving_trough(
+            times[n + 1], storm_track[n + 1], speed, strength
+        )
+        next_wind = ridge_wind + updated_influence * (
+            trough_matrix @ (storm_track[n + 1] - center) + trough_wind
+        )
+
+        # Look for the first change from westward to eastward motion.
+        if turn_hour is None and previous_wind[0] < 0 <= next_wind[0]:
+            # Estimate where within this step the eastward wind crosses zero.
+            fraction = -previous_wind[0] / (next_wind[0] - previous_wind[0])
+            north_at_turn = previous_wind[1] + fraction * (
+                next_wind[1] - previous_wind[1]
+            )
+
+            # Count the turn only if the storm is also moving north.
+            if north_at_turn > 0:
+                turn_hour = times[n] + fraction * step_hours
+                turn_position = storm_track[n] + fraction * (
+                    storm_track[n + 1] - storm_track[n]
+                )
+
+        previous_wind = next_wind
+
+    # Return after completing the whole track, even if no turn occurred.
+    return times, storm_track, trough_track, turn_hour, turn_position
+
+
+# 5 starting positions × 3 trough speeds × 3 trough strengths = 45 runs.
+# Negative offsets move the starting point south. Positive offsets move it north.
+offsets = [-100, -50, 0, 50, 100]  # km
+strengths_part3 = [0.40, 0.70, 1.00]
+
+# Each panel is one strength. Rows are speeds and columns are offsets.
+# NaN remains in a cell if no turn occurs by the end of the simulation.
+shape = (len(strengths_part3), len(trough_speeds), len(offsets))
+turn_coords = np.full(shape, np.nan)
+
+for panel, strength in enumerate(strengths_part3):
+    for row, speed in enumerate(trough_speeds):
+        for column, offset in enumerate(offsets):
+            # Change only the north-south coordinate of the starting point.
+            initial_pos = start + np.array([0.0, offset])
+
+            _, _, _, _, turn_position = simulate_moving_trough(
+                speed,
+                strength,
+                initial_position=initial_pos,
+            )
+
+            if turn_position is not None:
+                # Store the east-west coordinate of the turn.
+                turn_coords[panel, row, column] = turn_position[0]
+
+
+# Create the figure once, after all 45 runs are complete.
+fig, axes = plt.subplots(
+    1, len(strengths_part3), figsize=(12, 4), layout="constrained"
+)
+
+# Use the same color range in all panels so their colors are comparable.
+valid_coordinates = turn_coords[np.isfinite(turn_coords)]
+color_limits = {}
+
+if valid_coordinates.size > 0:
+    color_limits = {
+        "vmin": valid_coordinates.min(),
+        "vmax": valid_coordinates.max(),
+    }
+
+for panel, ax in enumerate(axes):
+    ax.set_facecolor("#e9edf2")
+
+    # Mask the missing values so gray shows through in runs with no turn.
+    panel_data = np.ma.masked_invalid(turn_coords[panel])
+    image = ax.imshow(
+        panel_data,
+        origin="lower",
+        aspect="auto",
+        cmap="YlGnBu",
+        **color_limits,
+    )
+
+    for row in range(len(trough_speeds)):
+        for column in range(len(offsets)):
+            value = turn_coords[panel, row, column]
+
+            # A dash marks a run with no turn by the end of the simulation.
+            label = "—"
+            color = "black"
+
+            if np.isfinite(value):
+                label = f"{value:.0f}"
+                if image.norm(value) > 0.6:
+                    color = "white"
+
+            ax.text(
+                column, row, label,
+                ha="center", va="center", color=color,
+            )
+
+    ax.set_xticks(range(len(offsets)), offsets)
+    ax.set_yticks(range(len(trough_speeds)), trough_speeds)
+    ax.set_xlabel("North–south starting offset (km)")
+    ax.set_title(f"Trough strength {strengths_part3[panel]:.2f}×")
+
+axes[0].set_ylabel("Trough speed (km/h)")
+
+if valid_coordinates.size > 0:
+    fig.colorbar(image, ax=axes, label="Eastward coordinate at turn (km)")
+
+fig.suptitle("Task 3 | Sensitivity to Hurricane Starting Position")
+fig.supxlabel(f"— = no turn by hour {task2_hours:g}", fontsize=9)
+
+plt.show()
+
+# 4: Hurricane tracks on gridded wind field
+# How does wind-grid spacing affect if, when, and where the model recurves
+# based on lagrangian transport example from class and bilinear interpolation
+
+def direct_wind(time, position, speed, strength):
+    '''
+    '''
+    center, influence = moving_trough(time, position, speed, strength)
+
+    return ridge_wind + influence * (
+        trough_matrix @ (position-center) + trough_wind
+    )
+
+def gridded_wind(time,position,speed,strength,spacing):
+    '''
+    '''
+    x,y = position
+
+    #find SW corner of cell with storm
+    #np.floor puts negative coords in correct cells
+    x_west = np.floor(x/spacing) * spacing
+    y_south = np.floor(y/spacing) * spacing
+    x_east = x_west + spacing
+    y_north = y_south + spacing
+
+    #fractions for how far the storm is across grid
+    x_frac = (x-x_west) / spacing
+    y_frac = (y-y_south) / spacing
+
+    #sample the steering field at all 4 corners
+    southwest = direct_wind(time, np.array([x_west, y_south]), speed, strength)
+    southeast = direct_wind(time, np.array([x_east, y_south]), speed, strength)
+    northwest = direct_wind(time, np.array([x_west, y_north]), speed, strength)
+    northeast = direct_wind(time, np.array([x_east, y_north]), speed, strength)
+
+    #interpolate W to E along each edge. then interpolate S to N
+    south_wind = (1 - x_frac) * southwest + x_frac * southeast
+    north_wind = (1 - x_frac) * northwest + x_frac * northeast
+    return (1 - y_frac) * south_wind + y_frac * north_wind
+
+#Check the interpolation and advance tracks
+
+# At a grid node, interpolation should return the wind at that node.
+test_point = np.array([200.0, 100.0])  # On the 100 km grid.
+expected_wind = direct_wind(24.0, test_point, 10.0, 1.0)
+calculated_wind = gridded_wind(24.0, test_point, 10.0, 1.0, 100.0)
+
+# Expected output: zero or a value close to floating-point roundoff.
+print("Grid-node wind error (km/h):", np.linalg.norm(calculated_wind - expected_wind))
+assert np.allclose(calculated_wind, expected_wind)
+
+
+def simulate_part4(speed, strength, offset, spacing=None):
+    """Advance the storm with midpoint stepping and record its first turn."""
+    number_of_steps = round(task2_hours / dt)
+    times = np.linspace(0.0, task2_hours, number_of_steps + 1)
+    h = times[1] - times[0]
+
+    track = np.empty((len(times), 2))
+    track[0] = start + np.array([0.0, offset])
+
+    def wind_at(time, position):
+        '''
+        '''
+        # None selects the direct wind as the reference.
+        if spacing is None:
+            return direct_wind(time, position, speed, strength)
+
+        return gridded_wind(time, position, speed, strength, spacing)
+
+    previous_wind = wind_at(times[0], track[0])
+    turn_hour = None
+    turn_position = None
+
+    for n in range(number_of_steps):
+        # Estimate a midpoint position, then use the wind there
+        # to advance the storm over the full time step.
+        midpoint_position = track[n] + (h / 2) * previous_wind
+        midpoint_wind = wind_at(times[n] + h / 2, midpoint_position)
+        track[n + 1] = track[n] + h * midpoint_wind
+
+        next_wind = wind_at(times[n + 1], track[n + 1])
+
+        # Use the same recurvature criterion as in Tasks 2 and 3.
+        if turn_hour is None and previous_wind[0] < 0 <= next_wind[0]:
+            fraction = -previous_wind[0] / (next_wind[0] - previous_wind[0])
+            north_at_turn = previous_wind[1] + fraction * (
+                next_wind[1] - previous_wind[1]
+            )
+
+            if north_at_turn > 0:
+                turn_hour = times[n] + fraction * h
+                turn_position = track[n] + fraction * (track[n + 1] - track[n])
+
+        previous_wind = next_wind
+
+    return track, turn_hour, turn_position
+
+# Vary grid spacing (3 cases) and compare tracks
+# keep trough speed constant
+# from task 3: original start recurved at 0.70c
+# ^but the start 50km S showed no turn by 72 hrs
+# Use the same trough speed in every case.
+# The two 0.70× cases bracket the change in outcome seen in Task 3.
+speed = 10.0
+cases = [
+    ("Baseline case", 1.00, 0),
+    ("Weaker trough, original start", 0.70, 0),
+    ("Weaker trough, 50 km south", 0.70, -50),
+]
+spacings = [25, 100, 200]
+
+fig, axes = plt.subplots(
+    1, len(cases), figsize=(14, 5), sharex=True, sharey=True,
+    layout="constrained"
+)
+
+for ax, (title, strength, offset) in zip(axes, cases):
+    direct_track, direct_hour, direct_turn = simulate_part4(
+        speed, strength, offset
+    )
+
+    ax.plot(
+        direct_track[:, 0], direct_track[:, 1],
+        "--", color="black", label="Direct wind",
+    )
+
+    if direct_turn is not None:
+        ax.scatter(*direct_turn, facecolor="white", edgecolor="black", zorder=5)
+
+    print(f"\n{title}")
+    if direct_turn is None:
+        print(f"Direct wind: no turn by hour {task2_hours:g}")
+    else:
+        print(f"Direct wind: turn at {direct_hour:.2f} h, x = {direct_turn[0]:.1f} km")
+
+    for spacing in spacings:
+        track, turn_hour, turn_position = simulate_part4(
+            speed, strength, offset, spacing
+        )
+        line, = ax.plot(track[:, 0], track[:, 1], label=f"{spacing} km grid")
+
+        # Compare positions at matching times over the whole simulation.
+        track_error = np.linalg.norm(track - direct_track, axis=1)
+        print(f"  {spacing:3d} km grid: max track separation {track_error.max():.1f} km")
+
+        if turn_position is None:
+            print(f"    No turn by hour {task2_hours:g}")
+        else:
+            ax.scatter(
+                *turn_position, facecolor="white",
+                edgecolor=line.get_color(), zorder=5
+            )
+            print(f"    Turn at {turn_hour:.2f} h, x = {turn_position[0]:.1f} km")
+
+            if direct_turn is not None:
+                shift = turn_position[0] - direct_turn[0]
+                print(f"    Eastward shift from direct wind: {shift:+.1f} km")
+
+    ax.set_title(title)
+    ax.set_xlabel("Eastward coordinate (km)")
+
+axes[0].set_ylabel("Northward coordinate (km)")
+axes[0].legend()
+fig.suptitle("Part 4 | Effect of Wind-Grid Spacing on Hurricane Tracks")
+plt.show()
+
