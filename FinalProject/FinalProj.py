@@ -85,6 +85,8 @@ def simulate_track(arrival, strength, time_step=dt):
    turn_hour (float or None): Est hour when storm reverses from W to E while moving N
    turn_x (float or None): Estimated E coordinate of the turn in km
 
+    example:
+    times, track, turn_hour, turn_x = simulate_track(36,1.0)
     '''
     number_of_steps = round(end_hour/time_step)
     times = np.linspace(0, end_hour, number_of_steps +1)
@@ -283,7 +285,20 @@ task2_hours = 72.0
 
 def moving_trough(time, storm_position, speed, strength):
     '''
-    TODO
+    Calculates the moving trough's center and storm influence
+
+    Parameters: 
+    time (float): simulation time in hours
+    storm_position (array): East and North storm coords in km
+    speed (float): eastward trough speed in km/hr
+    strength (float): Trough strength wrt baseline
+
+    Returns:
+    center (array): East and north coords of trough center in km
+    influence (float): Trough strength scaled by a Gaussian-style distribution of distance weight.
+
+    example:
+    center, influence = moving_trough(24, start, 10.0, 1.0)
     '''
     #Move trough east at a constant speed
     center = trough_start + np.array([speed * time, 0.0])
@@ -298,7 +313,22 @@ def moving_trough(time, storm_position, speed, strength):
 
 def simulate_moving_trough(speed, strength, time_step=dt):
     '''
-    TODO
+    Simulate a hurricane track and locate its first eastward turn
+    
+        Parameters:
+        speed (float): East speed of trough in km/hr
+        strength (float): Trough strength wrt baseline.
+        time_step (float): time step in hours, default dt, optional
+    
+        Returns:
+        times (array): time in hrs
+        storm_track (array): Eastward and Northward storm coords at each time in km
+        trough_track (array): Eastward and Northward coords of the trough at each time in km
+        turn_position (array, None): Eastward and Northward turn coords in km. None if no recurve
+
+        example usage:
+            times, storm, trough, hour, point = simulate_moving_trough(10.0, 1.0)
+        
     '''
     number_of_steps = round(task2_hours / time_step)
     times = np.linspace(0.0, task2_hours, number_of_steps +1)
@@ -455,7 +485,25 @@ for label, north_offset, expected in test_cases:
 # change whether it recurves under the same trough conditions?
 
 def simulate_moving_trough(speed, strength, time_step=dt, initial_position=None):
-    """Simulate a hurricane track and locate its first eastward turn."""
+    '''
+    Simulate a hurricane track and locate its first eastward turn again, BUT with different starting point
+
+    Parameters:
+    speed (float): East speed of trough in km/hr
+    strength (float): Trough strength wrt baseline.
+    time_step (float): time step in hours, default dt, optional
+    initial_position (array or None): Starting coordinates in km ,optional
+
+    Returns:
+    times (array): time in hrs
+    storm_track (array): Eastward and Northward storm coords at each time in km
+    trough_track (array): Eastward and Northward coords of the trough at each time in km
+    turn_position (array, None): Eastward and Northward turn coords in km. None if no recurve
+
+    ex use:
+        south = start + np.array([0.0, -50.0])
+        times, storm, trough, hour, point = simulate_moving_trough(10.0, 0.70, initial_position = south)
+    '''
 
     # Use the original Task 2 starting point unless another is supplied.
     if initial_position is None:
@@ -620,6 +668,20 @@ plt.show()
 
 def direct_wind(time, position, speed, strength):
     '''
+    Evaluate steering wind DIRECTLY at given position
+
+    Parameters:
+    time (float): time in hrs
+    position (array): E and N coords in km
+    Speed (float): E trough speed in km/hr
+    strength (float): trough strength wrt baseline
+
+    Returns:
+    array: E and N steering wind components in km/hr
+
+    Example:
+    wind = direct_wind(24, startm 10.0, 1.0)
+    
     '''
     center, influence = moving_trough(time, position, speed, strength)
 
@@ -629,6 +691,20 @@ def direct_wind(time, position, speed, strength):
 
 def gridded_wind(time,position,speed,strength,spacing):
     '''
+    Evaluate steering wind by BILINEAR INTERPOLATION
+
+    Parameters:
+    time (float): time in hrs
+    position (array): E and N coordinates
+    speed (float): E trough speed
+    strength (float):  trough strength
+    spacing (float): distance between neighboring grid points in km. >0
+
+    Returns:
+    array: E and N steering components in km/hr
+
+    Example usage:
+    wind = gridded_wind(24, start, 10.0, 1.0, spacing = 100)
     '''
     x,y = position
 
@@ -667,7 +743,23 @@ assert np.allclose(calculated_wind, expected_wind)
 
 
 def simulate_part4(speed, strength, offset, spacing=None):
-    """Advance the storm with midpoint stepping and record its first turn."""
+    '''
+    Advance the storm with midpoint stepping and record its first turn
+
+    Parameters:
+    speed (float): eastward speed of trough in km/hr
+    strength (float): trough strength
+    offset (float): N-S shift from origin in km
+    spacing (float, None): wind-grid spacing in km. None = directly evaluated
+
+    Returns:
+    track (array): E and N storm coords at each timestep in km
+    turn_hour (float, None): Hour of first recurve
+    turn_position (array, None): E and N coords for curvature position
+
+    Example use case:
+    track, hour, point = simulate_part4(10.0, 1.0, offset=0, spacing=100)
+    '''
     number_of_steps = round(task2_hours / dt)
     times = np.linspace(0.0, task2_hours, number_of_steps + 1)
     h = times[1] - times[0]
