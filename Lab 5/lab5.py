@@ -209,10 +209,12 @@ print("N-S flow at the spill:", spill_qy)
 def flow_at_source(flow_grid, x_pos, y_pos):
     '''
     Calculate the average flow at a specific point in a flow grid
+
     Parameters:
     flow_grid (numpy.ndarray): A 2D array representing the flow grid
     x_pos (int): The x-coordinate of the point in the grid
     y_pos (int): The y-coordinate of the point in the grid
+    
     Returns:
     A tuple containing the average E-W flow and N-S flow at the specified point
     example usage:
@@ -240,9 +242,6 @@ def flow_at_source(flow_grid, x_pos, y_pos):
 print ("E-W flow at the spill:", flow_at_source(qx, spill_x, spill_y))
 print ("N-S flow at the spill:", flow_at_source(qy, spill_x, spill_y))
 
-#-------------------------------------------------------------------------------
-# Step 4: Spill Pathing w/ Time steps
-#moving spill w/ time step
 
 #secs per day = time step size
 secs_per_day = 24 * 60 * 60
@@ -318,9 +317,11 @@ print(outcome)
 
 def run_conductivity_case(test_K):
     '''
-    Run a simulation of the spill pathing for a given hydraulic conductivity value.
+    Run a simulation of the spill pathing for a given hydraulic conductivity value
+
     Parameters: 
     test_K (float): The hydraulic conductivity value to test
+
     Returns:
     The time in days for the spill to reach the south edge, or None if
     '''
@@ -374,7 +375,7 @@ for test_K in [0.05, 0.125, 0.20]:
     print("\nK =", test_K, "m/s")
     run_conductivity_case(test_K)
 
-# --------------------------------------------------------------------------------
+
 # Part 6: Plotting the spill path
 
 # Step 4 saved the path in meters convert to kilometers for the map
